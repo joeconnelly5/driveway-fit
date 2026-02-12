@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Driveway Fit</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root {
+  --panel-w: 320px;
+  --bg: #1a1a2e;
+  --panel-bg: #16213e;
+  --accent: #0f3460;
+  --highlight: #e94560;
+  --text: #eee;
+  --text-dim: #999;
+  --input-bg: #0f3460;
+  --border: #2a2a4a;
+  --green: #4caf50;
+  --yellow: #ffc107;
+  --red: #f44336;
+}
+html, body { height: 100%; font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
+#app { display: flex; height: 100%; }
+#panel {
+  width: var(--panel-w); min-width: var(--panel-w); background: var(--panel-bg);
+  border-right: 1px solid var(--border); overflow-y: auto; padding: 16px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+#panel h1 { font-size: 20px; font-weight: 700; letter-spacing: 1px; color: var(--highlight); }
+#panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--text-dim); margin-bottom: 8px; }
+section { border-bottom: 1px solid var(--border); padding-bottom: 14px; }
+.toggle-group { display: flex; gap: 4px; margin-bottom: 8px; }
+.toggle-group button, .preset-btn {
+  flex: 1; padding: 6px 10px; border: 1px solid var(--border); background: var(--input-bg);
+  color: var(--text); border-radius: 4px; cursor: pointer; font-size: 12px;
+}
+.toggle-group button.active, .preset-btn.active { background: var(--highlight); border-color: var(--highlight); }
+label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 4px; }
+select, input[type="number"], input[type="text"] {
+  width: 100%; padding: 6px 8px; background: var(--input-bg); border: 1px solid var(--border);
+  color: var(--text); border-radius: 4px; font-size: 13px; margin-bottom: 8px;
+}
+select option { background: var(--input-bg); }
+button.action-btn {
+  width: 100%; padding: 8px; background: var(--highlight); color: #fff; border: none;
+  border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600;
+}
+button.action-btn:hover { opacity: 0.9; }
+button.action-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+button.secondary-btn {
+  width: 100%; padding: 6px; background: var(--accent); color: var(--text); border: 1px solid var(--border);
+  border-radius: 4px; cursor: pointer; font-size: 12px; margin-top: 4px;
+}
+.dims-display { font-size: 12px; color: var(--text-dim); margin: 4px 0 8px; }
+.dims-display span { color: var(--text); font-weight: 600; }
+.vehicle-list { list-style: none; margin-top: 8px; }
+.vehicle-list li {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 6px 8px; background: var(--input-bg); border-radius: 4px; margin-bottom: 4px;
+  font-size: 12px; cursor: pointer; border: 1px solid transparent;
+}
+.vehicle-list li.selected { border-color: var(--highlight); }
+.vehicle-list li .remove-btn {
+  background: none; border: none; color: var(--red); cursor: pointer; font-size: 14px; padding: 0 4px;
+}
+.instructions { font-size: 11px; color: var(--text-dim); line-height: 1.5; margin: 4px 0; }
+.vertex-table { width: 100%; font-size: 12px; margin: 8px 0; }
+.vertex-table th { text-align: left; color: var(--text-dim); padding: 2px 4px; font-weight: normal; }
+.vertex-table td { padding: 2px 4px; }
+.vertex-table input { width: 60px; padding: 3px 4px; margin-bottom: 0; }
+.vertex-table .remove-vertex { background: none; border: none; color: var(--red); cursor: pointer; font-size: 14px; }
+.clearance-info { font-size: 12px; margin-top: 8px; }
+.clearance-info div { display: flex; justify-content: space-between; padding: 2px 0; }
+.clearance-info .val { font-weight: 600; }
+.option-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+.option-row input[type="checkbox"] { margin: 0; }
+.option-row input[type="number"] { width: 50px; margin: 0; }
+#canvas-container { flex: 1; position: relative; overflow: hidden; }
+#main-canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+#status-bar {
+  position: absolute; bottom: 0; left: 0; right: 0; padding: 4px 12px;
+  background: rgba(0,0,0,0.6); font-size: 11px; color: var(--text-dim); display: flex; gap: 16px;
+}
+#mode-indicator {
+  position: absolute; top: 12px; left: 12px; padding: 6px 12px;
+  background: rgba(0,0,0,0.7); border-radius: 4px; font-size: 12px; color: var(--highlight);
+}
+</style>
+</head>
+<body>
+<div id="app">
+<aside id="panel">
+  <h1>Driveway Fit</h1>
+
+  <section id="driveway-section">
+    <h2>Driveway Shape</h2>
+    <div class="toggle-group">
+      <button id="btn-draw" class="active" onclick="app.setDrivewayMode('draw')">Draw</button>
+      <button id="btn-manual" onclick="app.setDrivewayMode('manual')">Manual</button>
+    </div>
+    <div id="draw-controls">
+      <p class="instructions" id="draw-instructions">Click on the canvas to place corners of your driveway. Double-click or click the first point to close the shape.</p>
+      <button class="secondary-btn" onclick="app.clearDriveway()">Clear Driveway</button>
+    </div>
+    <div id="manual-controls" style="display:none;">
+      <div style="display:flex; gap:4px; margin-bottom:8px;">
+        <button class="preset-btn" onclick="app.presetRect()">Rectangle</button>
+        <button class="preset-btn" onclick="app.presetLShape()">L-Shape</button>
+      </div>
+      <table class="vertex-table">
+        <thead><tr><th>#</th><th>X</th><th>Y</th><th></th></tr></thead>
+        <tbody id="vertex-tbody"></tbody>
+      </table>
+      <button class="secondary-btn" onclick="app.addManualVertex()">+ Add Point</button>
+      <button class="secondary-btn" onclick="app.applyManualVertices()" style="margin-top:4px;">Apply</button>
+    </div>
+    <div style="display:flex; gap:8px; margin-top:8px; align-items:end;">
+      <div style="flex:1"><label>Grid Scale</label><input type="number" id="grid-scale" value="2" min="0.5" step="0.5"></div>
+      <div style="flex:1"><label>Unit</label><select id="unit-select"><option value="feet">Feet</option><option value="meters">Meters</option></select></div>
+    </div>
+  </section>
+
+  <section id="vehicle-section">
+    <h2>Add Vehicle</h2>
+    <label>Year</label>
+    <select id="sel-year"><option value="">Select year...</option></select>
+    <label>Make</label>
+    <select id="sel-make" disabled><option value="">Select make...</option></select>
+    <label>Model</label>
+    <select id="sel-model" disabled><option value="">Select model...</option></select>
+    <div class="dims-display" id="vehicle-dims"></div>
+    <button class="action-btn" id="btn-add-vehicle" disabled onclick="app.addVehicleToDriveway()">Add to Driveway</button>
+    <h2 style="margin-top:12px;">Placed Vehicles</h2>
+    <ul class="vehicle-list" id="placed-vehicles"></ul>
+  </section>
+
+  <section id="clearance-section">
+    <h2>Clearance</h2>
+    <div class="clearance-info" id="clearance-info">
+      <p class="instructions">Select a vehicle to see clearance measurements.</p>
+    </div>
+  </section>
+
+  <section id="options-section">
+    <h2>Options</h2>
+    <div class="option-row"><input type="checkbox" id="chk-snap"><label for="chk-snap" style="margin:0">Grid Snap</label></div>
+    <div class="option-row"><input type="checkbox" id="chk-clearance" checked><label for="chk-clearance" style="margin:0">Show Clearances</label></div>
+  </section>
+
+  <section id="export-section" style="border:none;">
+    <h2>Export</h2>
+    <button class="action-btn" onclick="app.savePNG()">Save as PNG</button>
+    <button class="secondary-btn" onclick="app.copyShareLink()">Copy Share Link</button>
+  </section>
+</aside>
+
+<main id="canvas-container">
+  <canvas id="main-canvas"></canvas>
+  <div id="mode-indicator">Mode: Draw Driveway</div>
+  <div id="status-bar">
+    <span id="status-coords">0, 0</span>
+    <span id="status-zoom">100%</span>
+    <span id="status-hint">Scroll to zoom, right-drag to pan</span>
+  </div>
+</main>
+</div>
+
+<script>
+// ============================================================
+// STATIC VEHICLE DATA
+// ============================================================
+const STATIC_VEHICLES = [
+  // --- Sedans ---
+  {make:"Toyota",model:"Camry",years:[2023,2024,2025,2026],type:"sedan",length:194.1,width:72.4,height:56.9,wheelbase:111.2},
+  {make:"Honda",model:"Accord",years:[2023,2024,2025,2026],type:"sedan",length:195.7,width:73.3,height:57.1,wheelbase:111.4},
+  {make:"Honda",model:"Civic",years:[2023,2024,2025,2026],type:"sedan",length:184.0,width:70.9,height:55.7,wheelbase:107.7},
+  {make:"Toyota",model:"Corolla",years:[2023,2024,2025,2026],type:"sedan",length:182.3,width:70.1,height:56.5,wheelbase:106.3},
+  {make:"Nissan",model:"Altima",years:[2023,2024,2025],type:"sedan",length:192.9,width:72.4,height:56.7,wheelbase:111.2},
+  {make:"Hyundai",model:"Sonata",years:[2023,2024,2025],type:"sedan",length:192.9,width:73.2,height:56.9,wheelbase:111.8},
+  {make:"Hyundai",model:"Elantra",years:[2023,2024,2025,2026],type:"sedan",length:184.1,width:71.9,height:55.7,wheelbase:107.1},
+  {make:"Kia",model:"K5",years:[2023,2024,2025],type:"sedan",length:193.1,width:73.2,height:56.9,wheelbase:112.2},
+  {make:"Mazda",model:"Mazda3",years:[2023,2024,2025],type:"sedan",length:180.3,width:70.7,height:56.9,wheelbase:107.3},
+  {make:"Tesla",model:"Model 3",years:[2023,2024,2025,2026],type:"sedan",length:184.8,width:72.8,height:56.8,wheelbase:113.2},
+  {make:"Tesla",model:"Model S",years:[2023,2024,2025],type:"sedan",length:197.0,width:77.3,height:56.9,wheelbase:116.5},
+  {make:"BMW",model:"3 Series",years:[2023,2024,2025],type:"sedan",length:185.7,width:71.9,height:56.8,wheelbase:112.2},
+  {make:"Mercedes-Benz",model:"C-Class",years:[2023,2024,2025],type:"sedan",length:187.0,width:71.8,height:56.6,wheelbase:112.8},
+  {make:"Audi",model:"A4",years:[2023,2024,2025],type:"sedan",length:187.5,width:72.7,height:56.2,wheelbase:111.1},
+  {make:"Lexus",model:"ES",years:[2023,2024,2025],type:"sedan",length:195.9,width:73.4,height:56.9,wheelbase:113.0},
+  {make:"Subaru",model:"Legacy",years:[2023,2024,2025],type:"sedan",length:190.6,width:71.7,height:58.3,wheelbase:111.0},
+  {make:"Volkswagen",model:"Jetta",years:[2023,2024,2025],type:"sedan",length:185.1,width:70.0,height:57.2,wheelbase:105.6},
+  {make:"Chrysler",model:"300",years:[2023],type:"sedan",length:198.6,width:75.0,height:58.6,wheelbase:120.2},
+  {make:"Genesis",model:"G70",years:[2023,2024,2025],type:"sedan",length:184.4,width:73.0,height:55.1,wheelbase:111.6},
+  {make:"Cadillac",model:"CT5",years:[2023,2024,2025],type:"sedan",length:193.8,width:72.4,height:57.2,wheelbase:116.0},
+
+  // --- SUVs ---
+  {make:"Toyota",model:"RAV4",years:[2023,2024,2025,2026],type:"suv",length:180.9,width:73.0,height:67.0,wheelbase:105.9},
+  {make:"Toyota",model:"Highlander",years:[2023,2024,2025],type:"suv",length:194.9,width:76.0,height:68.1,wheelbase:112.2},
+  {make:"Toyota",model:"4Runner",years:[2023,2024,2025,2026],type:"suv",length:190.2,width:75.8,height:71.5,wheelbase:109.8},
+  {make:"Toyota",model:"Land Cruiser",years:[2024,2025,2026],type:"suv",length:197.0,width:78.3,height:72.0,wheelbase:112.2},
+  {make:"Toyota",model:"Sequoia",years:[2023,2024,2025,2026],type:"suv",length:208.1,width:79.6,height:75.2,wheelbase:122.0},
+  {make:"Honda",model:"CR-V",years:[2023,2024,2025,2026],type:"suv",length:184.8,width:73.0,height:66.5,wheelbase:106.3},
+  {make:"Honda",model:"Pilot",years:[2023,2024,2025,2026],type:"suv",length:196.4,width:78.4,height:70.6,wheelbase:113.8},
+  {make:"Hyundai",model:"Tucson",years:[2023,2024,2025,2026],type:"suv",length:182.3,width:73.4,height:65.8,wheelbase:108.5},
+  {make:"Hyundai",model:"Santa Fe",years:[2024,2025,2026],type:"suv",length:191.1,width:74.8,height:66.3,wheelbase:110.8},
+  {make:"Hyundai",model:"Palisade",years:[2023,2024,2025,2026],type:"suv",length:196.1,width:77.8,height:68.9,wheelbase:114.2},
+  {make:"Kia",model:"Sportage",years:[2023,2024,2025,2026],type:"suv",length:183.5,width:73.4,height:66.1,wheelbase:108.3},
+  {make:"Kia",model:"Telluride",years:[2023,2024,2025,2026],type:"suv",length:196.9,width:78.3,height:68.9,wheelbase:114.2},
+  {make:"Chevrolet",model:"Equinox",years:[2024,2025,2026],type:"suv",length:190.4,width:73.1,height:65.6,wheelbase:114.7},
+  {make:"Chevrolet",model:"Tahoe",years:[2023,2024,2025,2026],type:"suv",length:210.7,width:81.0,height:75.8,wheelbase:120.9},
+  {make:"Chevrolet",model:"Suburban",years:[2023,2024,2025,2026],type:"suv",length:225.7,width:81.0,height:75.8,wheelbase:134.1},
+  {make:"Ford",model:"Escape",years:[2023,2024,2025],type:"suv",length:180.5,width:74.1,height:66.1,wheelbase:106.7},
+  {make:"Ford",model:"Explorer",years:[2023,2024,2025,2026],type:"suv",length:198.8,width:78.9,height:69.9,wheelbase:119.1},
+  {make:"Ford",model:"Expedition",years:[2023,2024,2025,2026],type:"suv",length:210.0,width:79.9,height:76.4,wheelbase:122.5},
+  {make:"Ford",model:"Bronco",years:[2023,2024,2025,2026],type:"suv",length:173.7,width:75.9,height:71.9,wheelbase:100.4},
+  {make:"Jeep",model:"Wrangler",years:[2023,2024,2025,2026],type:"suv",length:188.4,width:73.8,height:73.6,wheelbase:118.4},
+  {make:"Jeep",model:"Grand Cherokee",years:[2023,2024,2025,2026],type:"suv",length:193.5,width:77.5,height:71.7,wheelbase:116.7},
+  {make:"Tesla",model:"Model Y",years:[2023,2024,2025,2026],type:"suv",length:187.0,width:75.6,height:63.9,wheelbase:113.8},
+  {make:"Tesla",model:"Model X",years:[2023,2024,2025],type:"suv",length:198.9,width:78.7,height:66.0,wheelbase:116.7},
+  {make:"Subaru",model:"Outback",years:[2023,2024,2025],type:"wagon",length:191.3,width:73.0,height:66.1,wheelbase:108.1},
+  {make:"Subaru",model:"Forester",years:[2023,2024,2025,2026],type:"suv",length:182.1,width:71.5,height:67.5,wheelbase:105.1},
+  {make:"Mazda",model:"CX-5",years:[2023,2024,2025],type:"suv",length:179.1,width:72.5,height:66.1,wheelbase:106.2},
+  {make:"Mazda",model:"CX-50",years:[2023,2024,2025],type:"suv",length:185.8,width:72.9,height:66.3,wheelbase:110.8},
+  {make:"Nissan",model:"Rogue",years:[2023,2024,2025,2026],type:"suv",length:183.0,width:72.4,height:66.5,wheelbase:106.5},
+  {make:"Nissan",model:"Pathfinder",years:[2023,2024,2025],type:"suv",length:198.4,width:77.2,height:72.4,wheelbase:114.2},
+  {make:"GMC",model:"Yukon",years:[2023,2024,2025,2026],type:"suv",length:210.0,width:81.0,height:75.8,wheelbase:120.9},
+  {make:"Cadillac",model:"Escalade",years:[2023,2024,2025,2026],type:"suv",length:211.9,width:81.1,height:76.7,wheelbase:120.9},
+  {make:"BMW",model:"X5",years:[2023,2024,2025],type:"suv",length:194.3,width:78.9,height:69.0,wheelbase:117.1},
+  {make:"Mercedes-Benz",model:"GLE",years:[2023,2024,2025],type:"suv",length:194.3,width:84.6,height:70.7,wheelbase:115.8},
+  {make:"Lexus",model:"RX",years:[2023,2024,2025],type:"suv",length:192.5,width:75.6,height:67.3,wheelbase:112.2},
+  {make:"Volvo",model:"XC90",years:[2023,2024,2025],type:"suv",length:194.8,width:84.3,height:69.3,wheelbase:117.5},
+
+  // --- Trucks ---
+  {make:"Ford",model:"F-150 SuperCrew",years:[2023,2024,2025,2026],type:"truck",length:231.7,width:79.9,height:75.5,wheelbase:145.4},
+  {make:"Ford",model:"F-150 SuperCab",years:[2023,2024,2025,2026],type:"truck",length:231.7,width:79.9,height:75.5,wheelbase:145.4},
+  {make:"Ford",model:"Ranger SuperCrew",years:[2024,2025,2026],type:"truck",length:218.6,width:75.3,height:72.0,wheelbase:131.1},
+  {make:"Ford",model:"Maverick",years:[2023,2024,2025,2026],type:"truck",length:199.7,width:72.6,height:68.7,wheelbase:121.1},
+  {make:"Chevrolet",model:"Silverado 1500 Crew",years:[2023,2024,2025,2026],type:"truck",length:231.7,width:81.2,height:75.5,wheelbase:147.4},
+  {make:"Chevrolet",model:"Colorado Crew",years:[2023,2024,2025,2026],type:"truck",length:212.7,width:74.3,height:70.6,wheelbase:131.4},
+  {make:"Ram",model:"1500 Crew Cab",years:[2023,2024,2025,2026],type:"truck",length:232.9,width:82.1,height:77.6,wheelbase:144.6},
+  {make:"Toyota",model:"Tacoma Double Cab",years:[2024,2025,2026],type:"truck",length:212.3,width:75.2,height:71.5,wheelbase:131.5},
+  {make:"Toyota",model:"Tundra CrewMax",years:[2023,2024,2025,2026],type:"truck",length:233.6,width:80.2,height:78.0,wheelbase:145.7},
+  {make:"Nissan",model:"Frontier Crew Cab",years:[2023,2024,2025],type:"truck",length:210.2,width:73.0,height:72.3,wheelbase:126.0},
+  {make:"Honda",model:"Ridgeline",years:[2023,2024,2025],type:"truck",length:210.2,width:78.6,height:70.8,wheelbase:125.2},
+  {make:"GMC",model:"Sierra 1500 Crew",years:[2023,2024,2025,2026],type:"truck",length:231.7,width:81.2,height:75.5,wheelbase:147.4},
+  {make:"Hyundai",model:"Santa Cruz",years:[2023,2024,2025],type:"truck",length:195.7,width:75.0,height:66.7,wheelbase:118.3},
+  {make:"Rivian",model:"R1T",years:[2023,2024,2025],type:"truck",length:217.1,width:81.8,height:73.1,wheelbase:135.8},
+
+  // --- Vans ---
+  {make:"Toyota",model:"Sienna",years:[2023,2024,2025,2026],type:"van",length:203.7,width:78.5,height:69.7,wheelbase:120.5},
+  {make:"Honda",model:"Odyssey",years:[2023,2024,2025],type:"van",length:203.2,width:78.5,height:68.9,wheelbase:118.1},
+  {make:"Chrysler",model:"Pacifica",years:[2023,2024,2025],type:"van",length:203.8,width:79.6,height:69.9,wheelbase:121.6},
+  {make:"Kia",model:"Carnival",years:[2023,2024,2025,2026],type:"van",length:201.4,width:78.1,height:68.5,wheelbase:121.7},
+  {make:"Ford",model:"Transit Connect",years:[2023],type:"van",length:190.7,width:82.8,height:72.0,wheelbase:120.6},
+  {make:"Mercedes-Benz",model:"Sprinter",years:[2023,2024,2025],type:"van",length:233.5,width:79.1,height:107.3,wheelbase:144.3},
+
+  // --- Coupes / Sports ---
+  {make:"Ford",model:"Mustang",years:[2024,2025,2026],type:"coupe",length:186.7,width:75.4,height:54.8,wheelbase:107.1},
+  {make:"Chevrolet",model:"Camaro",years:[2023,2024],type:"coupe",length:188.3,width:74.7,height:53.1,wheelbase:110.7},
+  {make:"Dodge",model:"Challenger",years:[2023],type:"coupe",length:197.5,width:75.7,height:57.1,wheelbase:116.2},
+  {make:"Toyota",model:"GR86",years:[2023,2024,2025],type:"coupe",length:167.9,width:69.9,height:51.6,wheelbase:101.4},
+  {make:"Subaru",model:"BRZ",years:[2023,2024,2025],type:"coupe",length:167.9,width:69.9,height:51.6,wheelbase:101.4},
+  {make:"Toyota",model:"Supra",years:[2023,2024,2025],type:"coupe",length:172.5,width:73.0,height:50.9,wheelbase:97.2},
+  {make:"Mazda",model:"MX-5 Miata",years:[2023,2024,2025],type:"coupe",length:154.1,width:68.3,height:48.8,wheelbase:91.7},
+  {make:"Chevrolet",model:"Corvette",years:[2023,2024,2025,2026],type:"coupe",length:182.3,width:76.1,height:48.6,wheelbase:107.2},
+  {make:"Nissan",model:"Z",years:[2023,2024,2025],type:"coupe",length:172.4,width:72.6,height:51.8,wheelbase:100.4},
+  {make:"BMW",model:"4 Series",years:[2023,2024,2025],type:"coupe",length:187.8,width:72.9,height:54.6,wheelbase:112.2},
+
+  // --- Wagons ---
+  {make:"Volvo",model:"V60",years:[2023,2024,2025],type:"wagon",length:187.4,width:73.3,height:57.8,wheelbase:113.1},
+  {make:"Audi",model:"A4 Allroad",years:[2023,2024,2025],type:"wagon",length:188.1,width:72.8,height:58.3,wheelbase:111.1},
+];
+
+// ============================================================
+// POPULAR MAKES (curated)
+// ============================================================
+const POPULAR_MAKES = [
+  'Acura','Audi','BMW','Buick','Cadillac','Chevrolet','Chrysler','Dodge',
+  'Ford','Genesis','GMC','Honda','Hyundai','Infiniti','Jeep','Kia','Lexus',
+  'Lincoln','Mazda','Mercedes-Benz','Mitsubishi','Nissan','Ram','Rivian',
+  'Subaru','Tesla','Toyota','Volkswagen','Volvo'
+];
+
+// ============================================================
+// VEHICLE SILHOUETTES (normalized 0-1 path data, top-down view)
+// ============================================================
+const SILHOUETTES = {
+  sedan: {
+    body(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.15, 0.02);
+      ctx.quadraticCurveTo(0.5, -0.01, 0.85, 0.02);
+      ctx.lineTo(0.92, 0.08); ctx.lineTo(0.96, 0.18);
+      ctx.lineTo(0.98, 0.30); ctx.lineTo(0.98, 0.70);
+      ctx.lineTo(0.96, 0.82); ctx.lineTo(0.92, 0.92);
+      ctx.lineTo(0.85, 0.98);
+      ctx.quadraticCurveTo(0.5, 1.01, 0.15, 0.98);
+      ctx.lineTo(0.08, 0.92); ctx.lineTo(0.04, 0.82);
+      ctx.lineTo(0.02, 0.70); ctx.lineTo(0.02, 0.30);
+      ctx.lineTo(0.04, 0.18); ctx.lineTo(0.08, 0.08);
+      ctx.closePath();
+    },
+    cabin(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.20, 0.22);
+      ctx.quadraticCurveTo(0.5, 0.19, 0.80, 0.22);
+      ctx.lineTo(0.82, 0.55);
+      ctx.lineTo(0.80, 0.72);
+      ctx.quadraticCurveTo(0.5, 0.75, 0.20, 0.72);
+      ctx.lineTo(0.18, 0.55);
+      ctx.closePath();
+    },
+    wheels: [{x:0.05,y:0.18,w:0.10,h:0.14},{x:0.85,y:0.18,w:0.10,h:0.14},{x:0.05,y:0.68,w:0.10,h:0.14},{x:0.85,y:0.68,w:0.10,h:0.14}]
+  },
+  suv: {
+    body(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.12, 0.02);
+      ctx.quadraticCurveTo(0.5, -0.01, 0.88, 0.02);
+      ctx.lineTo(0.94, 0.06); ctx.lineTo(0.97, 0.15);
+      ctx.lineTo(0.98, 0.28); ctx.lineTo(0.98, 0.72);
+      ctx.lineTo(0.97, 0.85); ctx.lineTo(0.94, 0.94);
+      ctx.lineTo(0.88, 0.98);
+      ctx.quadraticCurveTo(0.5, 1.01, 0.12, 0.98);
+      ctx.lineTo(0.06, 0.94); ctx.lineTo(0.03, 0.85);
+      ctx.lineTo(0.02, 0.72); ctx.lineTo(0.02, 0.28);
+      ctx.lineTo(0.03, 0.15); ctx.lineTo(0.06, 0.06);
+      ctx.closePath();
+    },
+    cabin(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.16, 0.18);
+      ctx.quadraticCurveTo(0.5, 0.15, 0.84, 0.18);
+      ctx.lineTo(0.86, 0.55);
+      ctx.lineTo(0.84, 0.78);
+      ctx.quadraticCurveTo(0.5, 0.81, 0.16, 0.78);
+      ctx.lineTo(0.14, 0.55);
+      ctx.closePath();
+    },
+    wheels: [{x:0.03,y:0.15,w:0.12,h:0.16},{x:0.85,y:0.15,w:0.12,h:0.16},{x:0.03,y:0.69,w:0.12,h:0.16},{x:0.85,y:0.69,w:0.12,h:0.16}]
+  },
+  truck: {
+    body(ctx) {
+      ctx.beginPath();
+      // cab
+      ctx.moveTo(0.12, 0.02);
+      ctx.quadraticCurveTo(0.5, -0.01, 0.88, 0.02);
+      ctx.lineTo(0.94, 0.06); ctx.lineTo(0.97, 0.14);
+      ctx.lineTo(0.98, 0.25); ctx.lineTo(0.98, 0.42);
+      // bed notch
+      ctx.lineTo(0.96, 0.44); ctx.lineTo(0.96, 0.48);
+      ctx.lineTo(0.98, 0.50);
+      ctx.lineTo(0.98, 0.88); ctx.lineTo(0.96, 0.94);
+      ctx.lineTo(0.88, 0.98);
+      ctx.quadraticCurveTo(0.5, 1.01, 0.12, 0.98);
+      ctx.lineTo(0.04, 0.94); ctx.lineTo(0.02, 0.88);
+      ctx.lineTo(0.02, 0.50);
+      ctx.lineTo(0.04, 0.48); ctx.lineTo(0.04, 0.44);
+      ctx.lineTo(0.02, 0.42);
+      ctx.lineTo(0.02, 0.25); ctx.lineTo(0.03, 0.14);
+      ctx.lineTo(0.06, 0.06);
+      ctx.closePath();
+    },
+    cabin(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.16, 0.10);
+      ctx.quadraticCurveTo(0.5, 0.07, 0.84, 0.10);
+      ctx.lineTo(0.84, 0.42);
+      ctx.lineTo(0.16, 0.42);
+      ctx.closePath();
+    },
+    wheels: [{x:0.03,y:0.14,w:0.12,h:0.16},{x:0.85,y:0.14,w:0.12,h:0.16},{x:0.03,y:0.72,w:0.12,h:0.16},{x:0.85,y:0.72,w:0.12,h:0.16}]
+  },
+  van: {
+    body(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.12, 0.02);
+      ctx.quadraticCurveTo(0.5, -0.01, 0.88, 0.02);
+      ctx.lineTo(0.95, 0.05); ctx.lineTo(0.98, 0.12);
+      ctx.lineTo(0.98, 0.88); ctx.lineTo(0.95, 0.95);
+      ctx.lineTo(0.88, 0.98);
+      ctx.quadraticCurveTo(0.5, 1.01, 0.12, 0.98);
+      ctx.lineTo(0.05, 0.95); ctx.lineTo(0.02, 0.88);
+      ctx.lineTo(0.02, 0.12); ctx.lineTo(0.05, 0.05);
+      ctx.closePath();
+    },
+    cabin(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.14, 0.08);
+      ctx.quadraticCurveTo(0.5, 0.05, 0.86, 0.08);
+      ctx.lineTo(0.88, 0.32);
+      ctx.lineTo(0.12, 0.32);
+      ctx.closePath();
+    },
+    wheels: [{x:0.03,y:0.12,w:0.12,h:0.16},{x:0.85,y:0.12,w:0.12,h:0.16},{x:0.03,y:0.74,w:0.12,h:0.16},{x:0.85,y:0.74,w:0.12,h:0.16}]
+  },
+  coupe: {
+    body(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.18, 0.02);
+      ctx.quadraticCurveTo(0.5, -0.02, 0.82, 0.02);
+      ctx.lineTo(0.90, 0.08); ctx.lineTo(0.95, 0.20);
+      ctx.lineTo(0.96, 0.35); ctx.lineTo(0.96, 0.65);
+      ctx.lineTo(0.95, 0.80); ctx.lineTo(0.90, 0.92);
+      ctx.lineTo(0.82, 0.98);
+      ctx.quadraticCurveTo(0.5, 1.02, 0.18, 0.98);
+      ctx.lineTo(0.10, 0.92); ctx.lineTo(0.05, 0.80);
+      ctx.lineTo(0.04, 0.65); ctx.lineTo(0.04, 0.35);
+      ctx.lineTo(0.05, 0.20); ctx.lineTo(0.10, 0.08);
+      ctx.closePath();
+    },
+    cabin(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.24, 0.25);
+      ctx.quadraticCurveTo(0.5, 0.22, 0.76, 0.25);
+      ctx.lineTo(0.78, 0.50);
+      ctx.lineTo(0.76, 0.68);
+      ctx.quadraticCurveTo(0.5, 0.71, 0.24, 0.68);
+      ctx.lineTo(0.22, 0.50);
+      ctx.closePath();
+    },
+    wheels: [{x:0.06,y:0.18,w:0.10,h:0.14},{x:0.84,y:0.18,w:0.10,h:0.14},{x:0.06,y:0.68,w:0.10,h:0.14},{x:0.84,y:0.68,w:0.10,h:0.14}]
+  },
+  wagon: {
+    body(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.15, 0.02);
+      ctx.quadraticCurveTo(0.5, -0.01, 0.85, 0.02);
+      ctx.lineTo(0.92, 0.08); ctx.lineTo(0.96, 0.16);
+      ctx.lineTo(0.98, 0.28); ctx.lineTo(0.98, 0.72);
+      ctx.lineTo(0.96, 0.86); ctx.lineTo(0.92, 0.94);
+      ctx.lineTo(0.85, 0.98);
+      ctx.quadraticCurveTo(0.5, 1.01, 0.15, 0.98);
+      ctx.lineTo(0.08, 0.94); ctx.lineTo(0.04, 0.86);
+      ctx.lineTo(0.02, 0.72); ctx.lineTo(0.02, 0.28);
+      ctx.lineTo(0.04, 0.16); ctx.lineTo(0.08, 0.08);
+      ctx.closePath();
+    },
+    cabin(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0.20, 0.15);
+      ctx.quadraticCurveTo(0.5, 0.12, 0.80, 0.15);
+      ctx.lineTo(0.82, 0.55);
+      ctx.lineTo(0.80, 0.82);
+      ctx.quadraticCurveTo(0.5, 0.85, 0.20, 0.82);
+      ctx.lineTo(0.18, 0.55);
+      ctx.closePath();
+    },
+    wheels: [{x:0.05,y:0.16,w:0.10,h:0.14},{x:0.85,y:0.16,w:0.10,h:0.14},{x:0.05,y:0.70,w:0.10,h:0.14},{x:0.85,y:0.70,w:0.10,h:0.14}]
+  }
+};
+
+// ============================================================
+// VEHICLE COLORS (for multi-vehicle differentiation)
+// ============================================================
+const VEHICLE_COLORS = [
+  {fill:'rgba(52,152,219,0.55)',stroke:'#2980b9',cabin:'rgba(41,128,185,0.3)'},
+  {fill:'rgba(231,76,60,0.55)',stroke:'#c0392b',cabin:'rgba(192,57,43,0.3)'},
+  {fill:'rgba(46,204,113,0.55)',stroke:'#27ae60',cabin:'rgba(39,174,96,0.3)'},
+  {fill:'rgba(243,156,18,0.55)',stroke:'#e67e22',cabin:'rgba(230,126,34,0.3)'},
+  {fill:'rgba(155,89,182,0.55)',stroke:'#8e44ad',cabin:'rgba(142,68,173,0.3)'},
+  {fill:'rgba(26,188,156,0.55)',stroke:'#16a085',cabin:'rgba(22,160,133,0.3)'},
+];
+
+// ============================================================
+// GEOMETRY HELPERS
+// ============================================================
+function pointInPolygon(px, py, verts) {
+  let inside = false;
+  for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+    const xi = verts[i].x, yi = verts[i].y, xj = verts[j].x, yj = verts[j].y;
+    if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function pointToSegDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - ax, py - ay);
+  let t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const cx = ax + t * dx, cy = ay + t * dy;
+  return Math.hypot(px - cx, py - cy);
+}
+
+function closestPointOnSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return {x: ax, y: ay};
+  let t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  return {x: ax + t * dx, y: ay + t * dy};
+}
+
+function polygonCentroid(verts) {
+  let cx = 0, cy = 0;
+  verts.forEach(v => { cx += v.x; cy += v.y; });
+  return {x: cx / verts.length, y: cy / verts.length};
+}
+
+function getRotatedCorners(v) {
+  const hw = (v.width / 12) / 2; // inches to feet, half
+  const hl = (v.length / 12) / 2;
+  const cos = Math.cos(v.rotation), sin = Math.sin(v.rotation);
+  const corners = [
+    {dx: -hw, dy: -hl}, // front-left
+    {dx: hw, dy: -hl},  // front-right
+    {dx: hw, dy: hl},   // back-right
+    {dx: -hw, dy: hl},  // back-left
+  ];
+  return corners.map(c => ({
+    x: v.x + c.dx * cos - c.dy * sin,
+    y: v.y + c.dx * sin + c.dy * cos
+  }));
+}
+
+function pointInRotatedRect(px, py, v) {
+  const hw = (v.width / 12) / 2;
+  const hl = (v.length / 12) / 2;
+  const dx = px - v.x, dy = py - v.y;
+  const cos = Math.cos(-v.rotation), sin = Math.sin(-v.rotation);
+  const lx = dx * cos - dy * sin;
+  const ly = dx * sin + dy * cos;
+  return Math.abs(lx) <= hw && Math.abs(ly) <= hl;
+}
+
+function sampleEdge(p1, p2, n) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    pts.push({x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t});
+  }
+  return pts;
+}
+
+// ============================================================
+// CLEARANCE CALCULATOR
+// ============================================================
+function computeClearances(vehicle, drivewayVerts) {
+  if (!drivewayVerts || drivewayVerts.length < 3) return null;
+  const corners = getRotatedCorners(vehicle);
+  const sides = [
+    {name:'Front', points: sampleEdge(corners[0], corners[1], 10)},
+    {name:'Right', points: sampleEdge(corners[1], corners[2], 10)},
+    {name:'Back',  points: sampleEdge(corners[2], corners[3], 10)},
+    {name:'Left',  points: sampleEdge(corners[3], corners[0], 10)},
+  ];
+  return sides.map(side => {
+    let minDist = Infinity, bestVPt = null, bestWPt = null;
+    for (const pt of side.points) {
+      for (let i = 0; i < drivewayVerts.length; i++) {
+        const j = (i + 1) % drivewayVerts.length;
+        const d = pointToSegDist(pt.x, pt.y, drivewayVerts[i].x, drivewayVerts[i].y, drivewayVerts[j].x, drivewayVerts[j].y);
+        if (d < minDist) {
+          minDist = d;
+          bestVPt = pt;
+          bestWPt = closestPointOnSeg(pt.x, pt.y, drivewayVerts[i].x, drivewayVerts[i].y, drivewayVerts[j].x, drivewayVerts[j].y);
+        }
+      }
+    }
+    const outside = !pointInPolygon(side.points[Math.floor(side.points.length/2)].x, side.points[Math.floor(side.points.length/2)].y, drivewayVerts);
+    return {name: side.name, distance: outside ? -minDist : minDist, vPt: bestVPt, wPt: bestWPt};
+  });
+}
+
+// ============================================================
+// MAIN APP
+// ============================================================
+const app = {
+  // State
+  mode: 'draw', // 'draw', 'edit', 'vehicle'
+  drivewayMode: 'draw', // panel mode: 'draw' or 'manual'
+  driveway: [], // vertices in world coords (feet)
+  drawingDriveway: false,
+  tempVertices: [],
+  vehicles: [],
+  selectedVehicleId: null,
+  nextVehicleId: 1,
+  dragState: null, // {type, target, startX, startY, origX, origY}
+  pendingVehicle: null, // vehicle data from lookup, not yet placed
+
+  // Viewport
+  vp: { panX: -5, panY: -5, zoom: 12 }, // pixels per foot
+  canvas: null, ctx: null,
+  canvasW: 0, canvasH: 0, dpr: 1,
+
+  // --------------------------------------------------------
+  // INIT
+  // --------------------------------------------------------
+  init() {
+    this.canvas = document.getElementById('main-canvas');
+    this.ctx = this.canvas.getContext('2d');
+    this.dpr = window.devicePixelRatio || 1;
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+
+    // Canvas events
+    this.canvas.addEventListener('mousedown', e => this.onMouseDown(e));
+    this.canvas.addEventListener('mousemove', e => this.onMouseMove(e));
+    this.canvas.addEventListener('mouseup', e => this.onMouseUp(e));
+    this.canvas.addEventListener('dblclick', e => this.onDblClick(e));
+    this.canvas.addEventListener('wheel', e => this.onWheel(e), {passive: false});
+    this.canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+    // Keyboard
+    document.addEventListener('keydown', e => this.onKeyDown(e));
+
+    // Populate year dropdown
+    const selYear = document.getElementById('sel-year');
+    [2026,2025,2024,2023].forEach(y => {
+      const o = document.createElement('option');
+      o.value = y; o.textContent = y;
+      selYear.appendChild(o);
+    });
+    selYear.addEventListener('change', () => this.onYearChange());
+    document.getElementById('sel-make').addEventListener('change', () => this.onMakeChange());
+    document.getElementById('sel-model').addEventListener('change', () => this.onModelChange());
+
+    document.getElementById('grid-scale').addEventListener('change', () => this.render());
+    document.getElementById('unit-select').addEventListener('change', () => this.render());
+    document.getElementById('chk-clearance').addEventListener('change', () => this.render());
+
+    // Load from URL if present
+    this.loadFromURL();
+
+    this.render();
+  },
+
+  // --------------------------------------------------------
+  // RESIZE
+  // --------------------------------------------------------
+  resize() {
+    const container = document.getElementById('canvas-container');
+    this.canvasW = container.clientWidth;
+    this.canvasH = container.clientHeight;
+    this.canvas.width = this.canvasW * this.dpr;
+    this.canvas.height = this.canvasH * this.dpr;
+    this.canvas.style.width = this.canvasW + 'px';
+    this.canvas.style.height = this.canvasH + 'px';
+    this.render();
+  },
+
+  // --------------------------------------------------------
+  // COORDINATE TRANSFORMS
+  // --------------------------------------------------------
+  worldToScreen(wx, wy) {
+    return { x: (wx - this.vp.panX) * this.vp.zoom, y: (wy - this.vp.panY) * this.vp.zoom };
+  },
+  screenToWorld(sx, sy) {
+    return { x: sx / this.vp.zoom + this.vp.panX, y: sy / this.vp.zoom + this.vp.panY };
+  },
+  mouseWorld(e) {
+    const r = this.canvas.getBoundingClientRect();
+    return this.screenToWorld(e.clientX - r.left, e.clientY - r.top);
+  },
+  mouseScreen(e) {
+    const r = this.canvas.getBoundingClientRect();
+    return {x: e.clientX - r.left, y: e.clientY - r.top};
+  },
+
+  // --------------------------------------------------------
+  // RENDERING
+  // --------------------------------------------------------
+  render() {
+    const ctx = this.ctx;
+    const w = this.canvasW, h = this.canvasH;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0d1117';
+    ctx.fillRect(0, 0, w, h);
+
+    this.drawGrid(ctx, w, h);
+    this.drawDriveway(ctx);
+    this.drawTempVertices(ctx);
+    this.drawVehicles(ctx);
+    if (document.getElementById('chk-clearance').checked) this.drawClearances(ctx);
+
+    // Status bar
+    document.getElementById('status-zoom').textContent = Math.round(this.vp.zoom / 12 * 100) + '%';
+  },
+
+  drawGrid(ctx, w, h) {
+    const gridScale = parseFloat(document.getElementById('grid-scale').value) || 2;
+    const unit = document.getElementById('unit-select').value;
+    const z = this.vp.zoom;
+    const px = this.vp.panX, py = this.vp.panY;
+
+    // Visible world bounds
+    const wx0 = px, wy0 = py;
+    const wx1 = px + w / z, wy1 = py + h / z;
+
+    // Minor grid
+    const step = gridScale;
+    const startX = Math.floor(wx0 / step) * step;
+    const startY = Math.floor(wy0 / step) * step;
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let x = startX; x <= wx1; x += step) {
+      const sx = (x - px) * z;
+      ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+    }
+    for (let y = startY; y <= wy1; y += step) {
+      const sy = (y - py) * z;
+      ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+    }
+    ctx.stroke();
+
+    // Major grid (every 5 steps)
+    const majorStep = step * 5;
+    const startMX = Math.floor(wx0 / majorStep) * majorStep;
+    const startMY = Math.floor(wy0 / majorStep) * majorStep;
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = startMX; x <= wx1; x += majorStep) {
+      const sx = (x - px) * z;
+      ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+    }
+    for (let y = startMY; y <= wy1; y += majorStep) {
+      const sy = (y - py) * z;
+      ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+    }
+    ctx.stroke();
+
+    // Labels
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'left';
+    const labelStep = z * majorStep > 60 ? majorStep : majorStep * 2;
+    const startLX = Math.floor(wx0 / labelStep) * labelStep;
+    const startLY = Math.floor(wy0 / labelStep) * labelStep;
+    for (let x = startLX; x <= wx1; x += labelStep) {
+      const sx = (x - px) * z;
+      ctx.fillText(x.toFixed(x % 1 === 0 ? 0 : 1) + (unit === 'feet' ? "'" : 'm'), sx + 3, 13);
+    }
+    for (let y = startLY; y <= wy1; y += labelStep) {
+      if (y === startLY) continue;
+      const sy = (y - py) * z;
+      ctx.fillText(y.toFixed(y % 1 === 0 ? 0 : 1) + (unit === 'feet' ? "'" : 'm'), 3, sy - 3);
+    }
+
+    // Origin crosshair
+    const ox = (0 - px) * z, oy = (0 - py) * z;
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(ox, 0); ctx.lineTo(ox, h);
+    ctx.moveTo(0, oy); ctx.lineTo(w, oy);
+    ctx.stroke();
+  },
+
+  drawDriveway(ctx) {
+    if (this.driveway.length < 2) return;
+    const z = this.vp.zoom, px = this.vp.panX, py = this.vp.panY;
+
+    ctx.beginPath();
+    this.driveway.forEach((v, i) => {
+      const sx = (v.x - px) * z, sy = (v.y - py) * z;
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    });
+    if (this.driveway.length >= 3) {
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(100,140,180,0.15)';
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#5dade2';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Vertex handles
+    this.driveway.forEach((v, i) => {
+      const sx = (v.x - px) * z, sy = (v.y - py) * z;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+      ctx.fillStyle = (this.dragState && this.dragState.type === 'vertex' && this.dragState.index === i) ? '#e94560' : '#5dade2';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+
+    // Edge lengths
+    if (this.driveway.length >= 2) {
+      ctx.font = '11px sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < this.driveway.length; i++) {
+        const j = (i + 1) % this.driveway.length;
+        if (j === 0 && this.driveway.length < 3) continue;
+        const a = this.driveway[i], b = this.driveway[j];
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        const mx = ((a.x + b.x) / 2 - px) * z;
+        const my = ((a.y + b.y) / 2 - py) * z;
+        const unit = document.getElementById('unit-select').value;
+        const label = dist.toFixed(1) + (unit === 'feet' ? "'" : 'm');
+        // Offset label perpendicular to edge
+        const angle = Math.atan2(b.y - a.y, b.x - a.x);
+        const offX = -Math.sin(angle) * 14;
+        const offY = Math.cos(angle) * 14;
+        ctx.fillText(label, mx + offX, my + offY);
+      }
+    }
+  },
+
+  drawTempVertices(ctx) {
+    if (!this.drawingDriveway || this.tempVertices.length === 0) return;
+    const z = this.vp.zoom, px = this.vp.panX, py = this.vp.panY;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    this.tempVertices.forEach((v, i) => {
+      const sx = (v.x - px) * z, sy = (v.y - py) * z;
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    });
+    ctx.strokeStyle = '#5dade2';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Vertex dots
+    this.tempVertices.forEach((v, i) => {
+      const sx = (v.x - px) * z, sy = (v.y - py) * z;
+      ctx.beginPath();
+      ctx.arc(sx, sy, i === 0 ? 7 : 4, 0, Math.PI * 2);
+      ctx.fillStyle = i === 0 ? 'rgba(93,173,226,0.5)' : '#5dade2';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+  },
+
+  drawVehicles(ctx) {
+    const z = this.vp.zoom, px = this.vp.panX, py = this.vp.panY;
+    this.vehicles.forEach((v, idx) => {
+      const color = VEHICLE_COLORS[idx % VEHICLE_COLORS.length];
+      const silhouette = SILHOUETTES[v.type] || SILHOUETTES.sedan;
+      const wFt = v.width / 12, lFt = v.length / 12; // inches to feet
+
+      ctx.save();
+      // Translate to vehicle center in screen coords
+      const sx = (v.x - px) * z, sy = (v.y - py) * z;
+      ctx.translate(sx, sy);
+      ctx.rotate(v.rotation);
+      ctx.scale(wFt * z, lFt * z);
+      ctx.translate(-0.5, -0.5); // center the 0-1 space
+
+      // Body
+      silhouette.body(ctx);
+      ctx.fillStyle = color.fill;
+      ctx.fill();
+      ctx.strokeStyle = color.stroke;
+      ctx.lineWidth = 2 / (Math.min(wFt, lFt) * z);
+      ctx.stroke();
+
+      // Cabin
+      silhouette.cabin(ctx);
+      ctx.fillStyle = color.cabin;
+      ctx.fill();
+
+      // Wheels
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      silhouette.wheels.forEach(wh => {
+        ctx.fillRect(wh.x, wh.y, wh.w, wh.h);
+      });
+
+      ctx.restore();
+
+      // Selection indicator
+      if (v.id === this.selectedVehicleId) {
+        const corners = getRotatedCorners(v);
+        ctx.beginPath();
+        corners.forEach((c, i) => {
+          const csx = (c.x - px) * z, csy = (c.y - py) * z;
+          if (i === 0) ctx.moveTo(csx, csy); else ctx.lineTo(csx, csy);
+        });
+        ctx.closePath();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Rotation handle (front center)
+        const fc = {x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2};
+        // Extend handle outward from front
+        const cos = Math.cos(v.rotation), sin = Math.sin(v.rotation);
+        const hx = fc.x - sin * 1.5, hy = fc.y + cos * 1.5; // 1.5 ft out from front
+        const hsx = (hx - px) * z, hsy = (hy - py) * z;
+        const fsx = (fc.x - px) * z, fsy = (fc.y - py) * z;
+        ctx.beginPath();
+        ctx.moveTo(fsx, fsy); ctx.lineTo(hsx, hsy);
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(hsx, hsy, 6, 0, Math.PI * 2);
+        ctx.fillStyle = '#e94560';
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Vehicle label
+      ctx.save();
+      const labelSx = (v.x - px) * z, labelSy = (v.y - py) * z;
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(v.model, labelSx, labelSy);
+      ctx.restore();
+    });
+  },
+
+  drawClearances(ctx) {
+    const sel = this.vehicles.find(v => v.id === this.selectedVehicleId);
+    if (!sel || this.driveway.length < 3) return;
+
+    const clearances = computeClearances(sel, this.driveway);
+    if (!clearances) return;
+
+    const z = this.vp.zoom, px = this.vp.panX, py = this.vp.panY;
+    const unit = document.getElementById('unit-select').value;
+
+    clearances.forEach(c => {
+      if (!c.vPt || !c.wPt) return;
+      const sx1 = (c.vPt.x - px) * z, sy1 = (c.vPt.y - py) * z;
+      const sx2 = (c.wPt.x - px) * z, sy2 = (c.wPt.y - py) * z;
+
+      const absDist = Math.abs(c.distance);
+      const color = c.distance < 0 ? '#f44336' : absDist < 1 ? '#f44336' : absDist < 3 ? '#ffc107' : '#4caf50';
+
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(sx1, sy1); ctx.lineTo(sx2, sy2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Label
+      const mx = (sx1 + sx2) / 2, my = (sy1 + sy2) / 2;
+      const label = (c.distance < 0 ? '-' : '') + absDist.toFixed(1) + (unit === 'feet' ? "'" : 'm');
+      ctx.font = 'bold 11px sans-serif';
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillRect(mx - tw / 2 - 3, my - 8, tw + 6, 16);
+      ctx.fillStyle = color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, mx, my);
+    });
+
+    // Update clearance panel
+    this.updateClearancePanel(clearances);
+  },
+
+  updateClearancePanel(clearances) {
+    const el = document.getElementById('clearance-info');
+    const unit = document.getElementById('unit-select').value;
+    if (!clearances) {
+      el.innerHTML = '<p class="instructions">Select a vehicle to see clearance measurements.</p>';
+      return;
+    }
+    el.innerHTML = clearances.map(c => {
+      const absDist = Math.abs(c.distance);
+      const color = c.distance < 0 ? 'var(--red)' : absDist < 1 ? 'var(--red)' : absDist < 3 ? 'var(--yellow)' : 'var(--green)';
+      const label = (c.distance < 0 ? '-' : '') + absDist.toFixed(1) + (unit === 'feet' ? "'" : 'm');
+      return `<div><span>${c.name}</span><span class="val" style="color:${color}">${label}</span></div>`;
+    }).join('');
+  },
+
+  // --------------------------------------------------------
+  // MOUSE EVENTS
+  // --------------------------------------------------------
+  onMouseDown(e) {
+    const world = this.mouseWorld(e);
+    const screen = this.mouseScreen(e);
+
+    // Right-click or middle-click: pan
+    if (e.button === 2 || e.button === 1) {
+      this.dragState = {type: 'pan', startSX: screen.x, startSY: screen.y, origPanX: this.vp.panX, origPanY: this.vp.panY};
+      this.canvas.style.cursor = 'grabbing';
+      return;
+    }
+
+    // Check rotation handle first
+    if (this.selectedVehicleId) {
+      const sel = this.vehicles.find(v => v.id === this.selectedVehicleId);
+      if (sel) {
+        const corners = getRotatedCorners(sel);
+        const fc = {x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2};
+        const cos = Math.cos(sel.rotation), sin = Math.sin(sel.rotation);
+        const hx = fc.x - sin * 1.5, hy = fc.y + cos * 1.5;
+        if (Math.hypot(world.x - hx, world.y - hy) < 1) {
+          this.dragState = {type: 'rotate', vehicle: sel, startAngle: Math.atan2(world.y - sel.y, world.x - sel.x)};
+          return;
+        }
+      }
+    }
+
+    // Check vehicle hit
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      if (pointInRotatedRect(world.x, world.y, this.vehicles[i])) {
+        this.selectedVehicleId = this.vehicles[i].id;
+        this.dragState = {type: 'vehicle', vehicle: this.vehicles[i], offX: world.x - this.vehicles[i].x, offY: world.y - this.vehicles[i].y};
+        this.updatePlacedVehiclesList();
+        this.mode = 'vehicle';
+        document.getElementById('mode-indicator').textContent = 'Mode: Move Vehicle';
+        this.canvas.style.cursor = 'move';
+        this.render();
+        return;
+      }
+    }
+
+    // Check vertex hit (driveway editing)
+    if (this.driveway.length > 0 && !this.drawingDriveway) {
+      for (let i = 0; i < this.driveway.length; i++) {
+        const vs = this.worldToScreen(this.driveway[i].x, this.driveway[i].y);
+        if (Math.hypot(screen.x - vs.x, screen.y - vs.y) < 8) {
+          this.dragState = {type: 'vertex', index: i};
+          this.mode = 'edit';
+          document.getElementById('mode-indicator').textContent = 'Mode: Edit Driveway';
+          return;
+        }
+      }
+    }
+
+    // Drawing mode: place vertex
+    if (this.drawingDriveway || (this.driveway.length === 0 && this.drivewayMode === 'draw')) {
+      if (!this.drawingDriveway) {
+        this.drawingDriveway = true;
+        this.tempVertices = [];
+      }
+      const snap = document.getElementById('chk-snap').checked;
+      const gridScale = parseFloat(document.getElementById('grid-scale').value) || 2;
+      let wx = world.x, wy = world.y;
+      if (snap) {
+        wx = Math.round(wx / gridScale) * gridScale;
+        wy = Math.round(wy / gridScale) * gridScale;
+      }
+
+      // Close polygon if clicking near first vertex
+      if (this.tempVertices.length >= 3) {
+        const first = this.tempVertices[0];
+        const fs = this.worldToScreen(first.x, first.y);
+        if (Math.hypot(screen.x - fs.x, screen.y - fs.y) < 15) {
+          this.driveway = [...this.tempVertices];
+          this.tempVertices = [];
+          this.drawingDriveway = false;
+          this.mode = 'edit';
+          document.getElementById('mode-indicator').textContent = 'Mode: Edit Driveway';
+          document.getElementById('draw-instructions').textContent = 'Driveway defined! Drag vertices to adjust.';
+          this.updateManualTable();
+          this.render();
+          return;
+        }
+      }
+
+      this.tempVertices.push({x: wx, y: wy});
+      this.mode = 'draw';
+      document.getElementById('mode-indicator').textContent = 'Mode: Draw Driveway';
+      this.render();
+      return;
+    }
+
+    // Deselect vehicle
+    if (this.selectedVehicleId) {
+      this.selectedVehicleId = null;
+      this.updatePlacedVehiclesList();
+      this.updateClearancePanel(null);
+      this.render();
+    }
+  },
+
+  onMouseMove(e) {
+    const world = this.mouseWorld(e);
+    const screen = this.mouseScreen(e);
+
+    // Update status bar
+    const unit = document.getElementById('unit-select').value;
+    const suffix = unit === 'feet' ? "'" : 'm';
+    document.getElementById('status-coords').textContent = world.x.toFixed(1) + suffix + ', ' + world.y.toFixed(1) + suffix;
+
+    if (!this.dragState) {
+      // Cursor hints
+      if (this.drawingDriveway) {
+        this.canvas.style.cursor = 'crosshair';
+      } else {
+        let cursor = 'default';
+        // Check rotation handle
+        if (this.selectedVehicleId) {
+          const sel = this.vehicles.find(v => v.id === this.selectedVehicleId);
+          if (sel) {
+            const corners = getRotatedCorners(sel);
+            const fc = {x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2};
+            const cos = Math.cos(sel.rotation), sin = Math.sin(sel.rotation);
+            const hx = fc.x - sin * 1.5, hy = fc.y + cos * 1.5;
+            if (Math.hypot(world.x - hx, world.y - hy) < 1) cursor = 'grab';
+          }
+        }
+        if (cursor === 'default') {
+          for (let i = this.vehicles.length - 1; i >= 0; i--) {
+            if (pointInRotatedRect(world.x, world.y, this.vehicles[i])) { cursor = 'move'; break; }
+          }
+        }
+        if (cursor === 'default' && this.driveway.length > 0) {
+          for (const v of this.driveway) {
+            const vs = this.worldToScreen(v.x, v.y);
+            if (Math.hypot(screen.x - vs.x, screen.y - vs.y) < 8) { cursor = 'pointer'; break; }
+          }
+        }
+        this.canvas.style.cursor = cursor;
+      }
+      return;
+    }
+
+    const ds = this.dragState;
+
+    if (ds.type === 'pan') {
+      const dx = screen.x - ds.startSX, dy = screen.y - ds.startSY;
+      this.vp.panX = ds.origPanX - dx / this.vp.zoom;
+      this.vp.panY = ds.origPanY - dy / this.vp.zoom;
+      this.render();
+      return;
+    }
+
+    if (ds.type === 'vertex') {
+      const snap = document.getElementById('chk-snap').checked;
+      const gridScale = parseFloat(document.getElementById('grid-scale').value) || 2;
+      let wx = world.x, wy = world.y;
+      if (snap) {
+        wx = Math.round(wx / gridScale) * gridScale;
+        wy = Math.round(wy / gridScale) * gridScale;
+      }
+      this.driveway[ds.index] = {x: wx, y: wy};
+      this.updateManualTable();
+      this.render();
+      return;
+    }
+
+    if (ds.type === 'vehicle') {
+      const snap = document.getElementById('chk-snap').checked;
+      const gridScale = parseFloat(document.getElementById('grid-scale').value) || 2;
+      let nx = world.x - ds.offX, ny = world.y - ds.offY;
+      if (snap) {
+        nx = Math.round(nx / gridScale) * gridScale;
+        ny = Math.round(ny / gridScale) * gridScale;
+      }
+      ds.vehicle.x = nx;
+      ds.vehicle.y = ny;
+      this.render();
+      return;
+    }
+
+    if (ds.type === 'rotate') {
+      const angle = Math.atan2(world.y - ds.vehicle.y, world.x - ds.vehicle.x);
+      ds.vehicle.rotation += angle - ds.startAngle;
+      ds.startAngle = angle;
+      this.render();
+      return;
+    }
+  },
+
+  onMouseUp(e) {
+    if (this.dragState) {
+      this.dragState = null;
+      this.canvas.style.cursor = this.drawingDriveway ? 'crosshair' : 'default';
+    }
+  },
+
+  onDblClick(e) {
+    if (this.drawingDriveway && this.tempVertices.length >= 3) {
+      this.driveway = [...this.tempVertices];
+      this.tempVertices = [];
+      this.drawingDriveway = false;
+      this.mode = 'edit';
+      document.getElementById('mode-indicator').textContent = 'Mode: Edit Driveway';
+      document.getElementById('draw-instructions').textContent = 'Driveway defined! Drag vertices to adjust.';
+      this.updateManualTable();
+      this.render();
+    }
+  },
+
+  onWheel(e) {
+    e.preventDefault();
+    const screen = this.mouseScreen(e);
+    const worldBefore = this.screenToWorld(screen.x, screen.y);
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    this.vp.zoom = Math.max(2, Math.min(200, this.vp.zoom * factor));
+    const worldAfter = this.screenToWorld(screen.x, screen.y);
+    this.vp.panX -= worldAfter.x - worldBefore.x;
+    this.vp.panY -= worldAfter.y - worldBefore.y;
+    this.render();
+  },
+
+  onKeyDown(e) {
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (this.selectedVehicleId && document.activeElement === document.body) {
+        e.preventDefault();
+        this.removeVehicle(this.selectedVehicleId);
+      }
+    }
+    if (e.key === 'Escape') {
+      if (this.drawingDriveway) {
+        this.drawingDriveway = false;
+        this.tempVertices = [];
+        this.render();
+      }
+      if (this.selectedVehicleId) {
+        this.selectedVehicleId = null;
+        this.updatePlacedVehiclesList();
+        this.updateClearancePanel(null);
+        this.render();
+      }
+    }
+    if (e.key === 'r' || e.key === 'R') {
+      if (this.selectedVehicleId && document.activeElement === document.body) {
+        const v = this.vehicles.find(v => v.id === this.selectedVehicleId);
+        if (v) {
+          v.rotation += Math.PI / 12; // 15 degrees
+          this.render();
+        }
+      }
+    }
+  },
+
+  // --------------------------------------------------------
+  // DRIVEWAY PANEL
+  // --------------------------------------------------------
+  setDrivewayMode(mode) {
+    this.drivewayMode = mode;
+    document.getElementById('btn-draw').classList.toggle('active', mode === 'draw');
+    document.getElementById('btn-manual').classList.toggle('active', mode === 'manual');
+    document.getElementById('draw-controls').style.display = mode === 'draw' ? 'block' : 'none';
+    document.getElementById('manual-controls').style.display = mode === 'manual' ? 'block' : 'none';
+    if (mode === 'manual') this.updateManualTable();
+  },
+
+  clearDriveway() {
+    this.driveway = [];
+    this.tempVertices = [];
+    this.drawingDriveway = false;
+    this.mode = 'draw';
+    document.getElementById('mode-indicator').textContent = 'Mode: Draw Driveway';
+    document.getElementById('draw-instructions').textContent = 'Click on the canvas to place corners of your driveway. Double-click or click the first point to close the shape.';
+    this.updateManualTable();
+    this.render();
+  },
+
+  updateManualTable() {
+    const tbody = document.getElementById('vertex-tbody');
+    tbody.innerHTML = '';
+    this.driveway.forEach((v, i) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${i + 1}</td><td><input type="number" value="${v.x.toFixed(1)}" step="0.5" data-idx="${i}" data-axis="x" class="vertex-input"></td><td><input type="number" value="${v.y.toFixed(1)}" step="0.5" data-idx="${i}" data-axis="y" class="vertex-input"></td><td><button class="remove-vertex" onclick="app.removeVertex(${i})">×</button></td>`;
+      tbody.appendChild(tr);
+    });
+  },
+
+  addManualVertex() {
+    const last = this.driveway.length > 0 ? this.driveway[this.driveway.length - 1] : {x: 0, y: 0};
+    this.driveway.push({x: last.x + 5, y: last.y});
+    this.updateManualTable();
+    this.render();
+  },
+
+  removeVertex(i) {
+    this.driveway.splice(i, 1);
+    this.updateManualTable();
+    this.render();
+  },
+
+  applyManualVertices() {
+    const inputs = document.querySelectorAll('.vertex-input');
+    inputs.forEach(inp => {
+      const idx = parseInt(inp.dataset.idx);
+      const axis = inp.dataset.axis;
+      this.driveway[idx][axis] = parseFloat(inp.value) || 0;
+    });
+    if (this.driveway.length >= 3) {
+      this.mode = 'edit';
+      document.getElementById('mode-indicator').textContent = 'Mode: Edit Driveway';
+    }
+    this.render();
+  },
+
+  presetRect() {
+    const unit = document.getElementById('unit-select').value;
+    const w = unit === 'feet' ? 20 : 6;
+    const h = unit === 'feet' ? 45 : 14;
+    this.driveway = [{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}];
+    this.drawingDriveway = false;
+    this.mode = 'edit';
+    document.getElementById('mode-indicator').textContent = 'Mode: Edit Driveway';
+    this.updateManualTable();
+    // Auto-fit viewport
+    this.vp.panX = -3;
+    this.vp.panY = -3;
+    this.vp.zoom = Math.min(this.canvasW / (w + 6), this.canvasH / (h + 6));
+    this.render();
+  },
+
+  presetLShape() {
+    const unit = document.getElementById('unit-select').value;
+    if (unit === 'feet') {
+      this.driveway = [{x:0,y:0},{x:20,y:0},{x:20,y:25},{x:12,y:25},{x:12,y:45},{x:0,y:45}];
+    } else {
+      this.driveway = [{x:0,y:0},{x:6,y:0},{x:6,y:8},{x:3.6,y:8},{x:3.6,y:14},{x:0,y:14}];
+    }
+    this.drawingDriveway = false;
+    this.mode = 'edit';
+    document.getElementById('mode-indicator').textContent = 'Mode: Edit Driveway';
+    this.updateManualTable();
+    this.vp.panX = -3;
+    this.vp.panY = -3;
+    const bounds = this.getDrivewayBounds();
+    this.vp.zoom = Math.min(this.canvasW / (bounds.w + 6), this.canvasH / (bounds.h + 6));
+    this.render();
+  },
+
+  getDrivewayBounds() {
+    if (this.driveway.length === 0) return {x:0,y:0,w:50,h:50};
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    this.driveway.forEach(v => {
+      minX = Math.min(minX, v.x); minY = Math.min(minY, v.y);
+      maxX = Math.max(maxX, v.x); maxY = Math.max(maxY, v.y);
+    });
+    return {x:minX, y:minY, w:maxX-minX, h:maxY-minY};
+  },
+
+  // --------------------------------------------------------
+  // VEHICLE LOOKUP
+  // --------------------------------------------------------
+  onYearChange() {
+    const year = parseInt(document.getElementById('sel-year').value);
+    const selMake = document.getElementById('sel-make');
+    const selModel = document.getElementById('sel-model');
+    selModel.innerHTML = '<option value="">Select model...</option>';
+    selModel.disabled = true;
+    document.getElementById('btn-add-vehicle').disabled = true;
+    document.getElementById('vehicle-dims').textContent = '';
+    this.pendingVehicle = null;
+
+    if (!year) { selMake.disabled = true; selMake.innerHTML = '<option value="">Select make...</option>'; return; }
+
+    // Populate makes: merge static + popular
+    const makes = new Set(POPULAR_MAKES);
+    STATIC_VEHICLES.filter(v => v.years.includes(year)).forEach(v => makes.add(v.make));
+    const sorted = [...makes].sort();
+    selMake.innerHTML = '<option value="">Select make...</option>';
+    sorted.forEach(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; selMake.appendChild(o); });
+    selMake.disabled = false;
+  },
+
+  async onMakeChange() {
+    const year = parseInt(document.getElementById('sel-year').value);
+    const make = document.getElementById('sel-make').value;
+    const selModel = document.getElementById('sel-model');
+    document.getElementById('btn-add-vehicle').disabled = true;
+    document.getElementById('vehicle-dims').textContent = '';
+    this.pendingVehicle = null;
+
+    if (!make) { selModel.innerHTML = '<option value="">Select model...</option>'; selModel.disabled = true; return; }
+
+    const models = new Set();
+    // Static
+    STATIC_VEHICLES.filter(v => v.make === make && v.years.includes(year)).forEach(v => models.add(v.model));
+
+    // API
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3000);
+      const resp = await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/GetModelsForMakeYear/make/${encodeURIComponent(make)}/modelyear/${year}?format=json`, {signal: ctrl.signal});
+      clearTimeout(timer);
+      const data = await resp.json();
+      if (data.Results) data.Results.forEach(r => models.add(r.Model_Name));
+    } catch (e) { /* API failed, static is fine */ }
+
+    const sorted = [...models].sort();
+    selModel.innerHTML = '<option value="">Select model...</option>';
+    sorted.forEach(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; selModel.appendChild(o); });
+    selModel.disabled = false;
+  },
+
+  async onModelChange() {
+    const year = parseInt(document.getElementById('sel-year').value);
+    const make = document.getElementById('sel-make').value;
+    const model = document.getElementById('sel-model').value;
+    document.getElementById('btn-add-vehicle').disabled = true;
+    document.getElementById('vehicle-dims').textContent = '';
+    this.pendingVehicle = null;
+
+    if (!model) return;
+
+    // Try static first
+    let match = STATIC_VEHICLES.find(v => v.make === make && v.model === model && v.years.includes(year));
+    if (!match) {
+      // Try closest static match (same make/model, different year)
+      match = STATIC_VEHICLES.find(v => v.make === make && v.model === model);
+    }
+
+    if (!match) {
+      // Try API
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 3000);
+        const resp = await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/GetCanadianVehicleSpecifications/?year=${year}&make=${encodeURIComponent(make)}&model=${encodeURIComponent(model)}&units=US&format=json`, {signal: ctrl.signal});
+        clearTimeout(timer);
+        const data = await resp.json();
+        if (data.Results && data.Results.length > 0) {
+          const specs = {};
+          data.Results[0].Specs.forEach(s => specs[s.Name] = parseFloat(s.Value));
+          if (specs.OL > 50 && specs.OW > 30) {
+            match = {make, model, years: [year], type: guessVehicleType(model), length: specs.OL, width: specs.OW, height: specs.OH || 60, wheelbase: specs.WB || 100};
+          }
+        }
+      } catch (e) { /* fall through */ }
+    }
+
+    if (!match) {
+      document.getElementById('vehicle-dims').innerHTML = '<span style="color:var(--red)">Dimensions not found</span>';
+      return;
+    }
+
+    this.pendingVehicle = {...match, year};
+    const unit = document.getElementById('unit-select').value;
+    const lFt = (match.length / 12).toFixed(1), wFt = (match.width / 12).toFixed(1);
+    const lDisp = unit === 'feet' ? lFt + "'" : (match.length * 0.0254).toFixed(2) + 'm';
+    const wDisp = unit === 'feet' ? wFt + "'" : (match.width * 0.0254).toFixed(2) + 'm';
+    document.getElementById('vehicle-dims').innerHTML = `Length: <span>${lDisp}</span> (${match.length.toFixed(0)}") &nbsp; Width: <span>${wDisp}</span> (${match.width.toFixed(0)}")`;
+    document.getElementById('btn-add-vehicle').disabled = false;
+  },
+
+  addVehicleToDriveway() {
+    if (!this.pendingVehicle) return;
+    const centroid = this.driveway.length >= 3 ? polygonCentroid(this.driveway) : this.screenToWorld(this.canvasW / 2, this.canvasH / 2);
+    const v = {
+      id: this.nextVehicleId++,
+      make: this.pendingVehicle.make,
+      model: this.pendingVehicle.model,
+      year: this.pendingVehicle.year,
+      type: this.pendingVehicle.type || 'sedan',
+      length: this.pendingVehicle.length,
+      width: this.pendingVehicle.width,
+      x: centroid.x,
+      y: centroid.y,
+      rotation: 0,
+    };
+    this.vehicles.push(v);
+    this.selectedVehicleId = v.id;
+    this.mode = 'vehicle';
+    document.getElementById('mode-indicator').textContent = 'Mode: Move Vehicle';
+    this.updatePlacedVehiclesList();
+    this.render();
+  },
+
+  removeVehicle(id) {
+    this.vehicles = this.vehicles.filter(v => v.id !== id);
+    if (this.selectedVehicleId === id) {
+      this.selectedVehicleId = null;
+      this.updateClearancePanel(null);
+    }
+    this.updatePlacedVehiclesList();
+    this.render();
+  },
+
+  selectVehicle(id) {
+    this.selectedVehicleId = id;
+    this.updatePlacedVehiclesList();
+    this.render();
+  },
+
+  updatePlacedVehiclesList() {
+    const ul = document.getElementById('placed-vehicles');
+    ul.innerHTML = '';
+    this.vehicles.forEach(v => {
+      const li = document.createElement('li');
+      li.className = v.id === this.selectedVehicleId ? 'selected' : '';
+      li.innerHTML = `<span onclick="app.selectVehicle(${v.id})">${v.year} ${v.make} ${v.model}</span><button class="remove-btn" onclick="app.removeVehicle(${v.id})">×</button>`;
+      ul.appendChild(li);
+    });
+  },
+
+  // --------------------------------------------------------
+  // EXPORT
+  // --------------------------------------------------------
+  savePNG() {
+    const link = document.createElement('a');
+    link.download = 'driveway-fit.png';
+    link.href = this.canvas.toDataURL('image/png');
+    link.click();
+  },
+
+  copyShareLink() {
+    const state = {
+      d: this.driveway,
+      v: this.vehicles.map(v => ({mk:v.make,md:v.model,y:v.year,t:v.type,l:v.length,w:v.width,x:v.x,y2:v.y,r:v.rotation})),
+      vp: this.vp,
+      gs: parseFloat(document.getElementById('grid-scale').value),
+      u: document.getElementById('unit-select').value,
+    };
+    const json = JSON.stringify(state);
+    const encoded = btoa(encodeURIComponent(json));
+    const url = location.origin + location.pathname + '?s=' + encoded;
+    navigator.clipboard.writeText(url).then(() => {
+      alert('Share link copied to clipboard!');
+    }).catch(() => {
+      prompt('Copy this share link:', url);
+    });
+  },
+
+  loadFromURL() {
+    const params = new URLSearchParams(location.search);
+    const s = params.get('s');
+    if (!s) return;
+    try {
+      const json = decodeURIComponent(atob(s));
+      const state = JSON.parse(json);
+      if (state.d) this.driveway = state.d;
+      if (state.v) {
+        this.vehicles = state.v.map(v => ({
+          id: this.nextVehicleId++,
+          make: v.mk, model: v.md, year: v.y, type: v.t,
+          length: v.l, width: v.w, x: v.x, y: v.y2, rotation: v.r,
+        }));
+      }
+      if (state.vp) this.vp = state.vp;
+      if (state.gs) document.getElementById('grid-scale').value = state.gs;
+      if (state.u) document.getElementById('unit-select').value = state.u;
+      this.updatePlacedVehiclesList();
+      this.updateManualTable();
+      if (this.driveway.length >= 3) {
+        this.mode = 'edit';
+        document.getElementById('mode-indicator').textContent = 'Mode: Edit Driveway';
+        document.getElementById('draw-instructions').textContent = 'Driveway loaded! Drag vertices to adjust.';
+      }
+    } catch (e) { console.warn('Failed to load shared state:', e); }
+  },
+};
+
+function guessVehicleType(model) {
+  const m = model.toLowerCase();
+  if (/(pickup|crew cab|supercrew|supercab|cab|f-150|f-250|f-350|silverado|sierra|ram|tundra|tacoma|frontier|colorado|ranger|maverick|ridgeline|santa cruz|gladiator|r1t)/i.test(m)) return 'truck';
+  if (/(suv|4runner|highlander|rav4|cr-v|pilot|tucson|santa fe|palisade|tahoe|suburban|expedition|explorer|bronco|wrangler|cherokee|telluride|sportage|equinox|blazer|terrain|yukon|escalade|model [xy]|x[1-7]|gle|glc|gls|rx|nx|ux|xc[49]0|q[3578]|mdx|rdx|cx-|forester|outback|rogue|pathfinder|murano|atlas|tiguan|land cruiser|sequoia|durango)/i.test(m)) return 'suv';
+  if (/(van|sienna|odyssey|pacifica|carnival|transit|sprinter|metris|promaster)/i.test(m)) return 'van';
+  if (/(coupe|mustang|camaro|corvette|challenger|charger|86|brz|supra|miata|mx-5|z|370z|350z|cayman|boxster|tt|rc|lc)/i.test(m)) return 'coupe';
+  if (/(wagon|allroad|v60|v90|outback|alltrack)/i.test(m)) return 'wagon';
+  return 'sedan';
+}
+
+// Boot
+window.addEventListener('DOMContentLoaded', () => app.init());
+</script>
+</body>
+</html>
